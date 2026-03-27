@@ -1,0 +1,72 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model UserSettings {
+  id             String   @id @default(cuid())
+  userId         String   @unique // Clerk user ID
+  calorieGoal   Int      @default(2000)
+  proteinGoal   Int      @default(150) // grams
+  carbsGoal     Int      @default(250) // grams
+  fatGoal       Int      @default(65)  // grams
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Meal {
+  id          String     @id @default(cuid())
+  userId      String     // Clerk user ID
+  imageUrl    String?    // base64 or URL of food image
+  imageData   String?    @db.Text // base64 encoded image for display
+  category    String     @default("general") // breakfast, lunch, dinner, snack, general
+  name        String?    // optional meal name
+  notes       String?
+  loggedAt    DateTime   @default(now())
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  // Computed totals (cached from items)
+  totalCalories Float    @default(0)
+  totalProtein  Float    @default(0)
+  totalCarbs    Float    @default(0)
+  totalFat      Float    @default(0)
+  totalGrams    Float    @default(0)
+
+  items MealItem[]
+
+  @@index([userId])
+  @@index([userId, loggedAt])
+}
+
+model MealItem {
+  id           String  @id @default(cuid())
+  mealId       String
+  meal         Meal    @relation(fields: [mealId], references: [id], onDelete: Cascade)
+
+  name         String
+  grams        Float
+  calories     Float
+  protein      Float
+  carbs        Float
+  fat          Float
+  confidence   Float   @default(0.8) // 0 to 1 confidence score from AI
+
+  // Per-100g values for recalculation when grams change
+  caloriesPer100g Float @default(0)
+  proteinPer100g  Float @default(0)
+  carbsPer100g    Float @default(0)
+  fatPer100g      Float @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([mealId])
+}
