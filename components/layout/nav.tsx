@@ -9,12 +9,14 @@ import {
   History,
   Settings,
   Leaf,
+  ClipboardList,
 } from "lucide-react";
 import { ConditionalUserButton } from "./user-button";
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/scan", label: "Scan", icon: Camera },
+  { href: "/plan", label: "My Plan", icon: ClipboardList },
   { href: "/history", label: "History", icon: History },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

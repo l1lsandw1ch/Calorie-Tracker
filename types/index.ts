@@ -87,6 +87,27 @@ export interface UserSettingsData {
   proteinGoal: number;
   carbsGoal: number;
   fatGoal: number;
+  waterGoalMl: number;
+}
+
+// User profile for personal plan calculations
+export interface UserProfileData {
+  id: string;
+  userId: string;
+  name: string | null;
+  gender: string;
+  age: number;
+  heightCm: number;
+  weightKg: number;
+  bodyFatPercent: number | null;
+  goal: string;
+  activityLevel: string;
+  bmr: number;
+  tdee: number;
+  targetCalories: number;
+  onboardingDone: boolean;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 // Daily nutrition summary
@@ -102,6 +123,7 @@ export interface DailyNutrition {
 // Chart data for weekly view
 export interface WeeklyChartData {
   day: string;
+  date: string;
   calories: number;
   protein: number;
   carbs: number;

@@ -10,13 +10,48 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model UserProfile {
+  id             String   @id @default(cuid())
+  userId         String   @unique // Clerk user ID
+
+  // Personal details
+  name           String?
+  gender         String   @default("male") // male | female
+  age            Int      @default(25)
+  heightCm       Float    @default(175)    // in centimeters
+  weightKg       Float    @default(75)     // in kilograms
+  bodyFatPercent Float?                    // optional body fat %
+
+  // Fitness goal
+  // lose_weight | lose_fat | maintain | build_muscle | bulk
+  goal           String   @default("maintain")
+
+  // Activity level
+  // sedentary | lightly_active | moderately_active | very_active | extra_active
+  activityLevel  String   @default("moderately_active")
+
+  // Calculated (cached) — recomputed whenever profile changes
+  bmr            Float    @default(0)     // Basal Metabolic Rate
+  tdee           Float    @default(0)     // Total Daily Energy Expenditure
+  targetCalories Float    @default(2000)  // TDEE adjusted for goal
+
+  onboardingDone Boolean  @default(false)
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
 model UserSettings {
   id             String   @id @default(cuid())
   userId         String   @unique // Clerk user ID
-  calorieGoal   Int      @default(2000)
-  proteinGoal   Int      @default(150) // grams
-  carbsGoal     Int      @default(250) // grams
-  fatGoal       Int      @default(65)  // grams
+  calorieGoal    Int      @default(2000)
+  proteinGoal    Int      @default(150) // grams
+  carbsGoal      Int      @default(250) // grams
+  fatGoal        Int      @default(65)  // grams
+
+  // Water tracking
+  waterGoalMl    Int      @default(2500) // ml
+
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 }

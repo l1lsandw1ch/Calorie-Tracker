@@ -5,46 +5,60 @@ const client = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY,
 });
 
-const FOOD_ANALYSIS_PROMPT = `You are an expert nutritionist and food recognition AI. Analyze this food image and identify all food items present.
+// Enhanced prompt focused on accuracy, detail shots, and mixed meals
+const FOOD_ANALYSIS_PROMPT = `You are an expert nutritionist and food recognition specialist with deep knowledge of portion sizes, cooking methods, and caloric density.
 
-For each food item you detect, provide:
-1. The specific food name (be descriptive - e.g., "Grilled Chicken Breast" not just "chicken")
-2. Estimated weight in grams (be realistic - consider typical serving sizes and what's visible)
-3. Estimated calories based on the gram weight
-4. Macronutrients: protein, carbohydrates, and fat in grams
-5. A confidence score (0.0 to 1.0) for how confident you are about the identification and estimation
-6. Per-100g nutritional values (for recalculation when users edit grams)
+Analyze this food image in detail. Your task:
 
-Be thorough - detect ALL visible food items including sauces, garnishes, sides, and drinks.
-For mixed dishes (e.g., pasta with sauce), list the main components separately if visible.
-Consider cooking methods as they affect calorie density (fried vs baked vs raw).
+1. **Identify ALL food items** — include main dishes, sides, sauces, garnishes, drinks, condiments, and any visible packaged foods
+2. **Estimate weight accurately** — use visual cues like plate size, utensils, hand references, and food density
+   - A standard dinner plate ≈ 25-27 cm diameter
+   - A typical palm-sized portion of protein ≈ 85-100g
+   - Consider cooking method: grilled chicken is denser than baked, fried foods absorb oil
+3. **Account for cooking method** — raw vs cooked matters significantly (e.g., 100g raw rice ≈ 240g cooked)
+4. **Handle complex dishes** — for mixed dishes (stir fry, pasta, salads), break down by main components
+5. **Estimate macros precisely** — use standard nutritional databases as your reference
 
-IMPORTANT: Always respond with ONLY valid JSON matching this exact structure, no other text:
+For portion size estimation tips:
+- Look at the plate/bowl/container size as a reference
+- Consider typical restaurant vs home serving sizes
+- Factor in what is hidden beneath (e.g., pasta under sauce)
+- Account for sauces, dressings, oils used in cooking
+
+Respond ONLY with this exact JSON structure (no markdown, no text before or after):
 
 {
   "detected_foods": [
     {
-      "name": "string",
-      "estimated_grams": number,
-      "estimated_calories": number,
-      "protein": number,
-      "carbs": number,
-      "fats": number,
-      "confidence": number,
-      "calories_per_100g": number,
-      "protein_per_100g": number,
-      "carbs_per_100g": number,
-      "fats_per_100g": number
+      "name": "specific descriptive name (e.g., 'Grilled Chicken Breast' not just 'chicken')",
+      "estimated_grams": <number, realistic portion in grams>,
+      "estimated_calories": <number>,
+      "protein": <grams>,
+      "carbs": <grams>,
+      "fats": <grams>,
+      "confidence": <0.0 to 1.0>,
+      "calories_per_100g": <number>,
+      "protein_per_100g": <number>,
+      "carbs_per_100g": <number>,
+      "fats_per_100g": <number>,
+      "cooking_method": "grilled/fried/baked/raw/steamed/boiled/etc",
+      "notes": "any relevant observation about this item"
     }
   ],
-  "total_calories": number,
-  "total_protein": number,
-  "total_carbs": number,
-  "total_fats": number,
-  "total_grams": number,
-  "meal_description": "string",
-  "analysis_notes": "string"
-}`;
+  "total_calories": <sum of all items>,
+  "total_protein": <sum>,
+  "total_carbs": <sum>,
+  "total_fats": <sum>,
+  "total_grams": <sum>,
+  "meal_description": "brief description of the complete meal",
+  "analysis_notes": "any important observations about accuracy, portion estimation challenges, or recommendations"
+}
+
+Be honest about confidence levels:
+- 0.9+ = very clear, distinct food with obvious portion
+- 0.7-0.9 = identifiable but some uncertainty about portion
+- 0.5-0.7 = partially visible, blurry, or mixed/unclear
+- Below 0.5 = significant uncertainty — flag these for user review`;
 
 export async function analyzeFoodImage(
   imageBase64: string,
@@ -52,7 +66,7 @@ export async function analyzeFoodImage(
 ): Promise<FoodAnalysisResult> {
   const message = await client.messages.create({
     model: "claude-sonnet-4-6",
-    max_tokens: 2000,
+    max_tokens: 3000,
     messages: [
       {
         role: "user",
@@ -74,23 +88,21 @@ export async function analyzeFoodImage(
     ],
   });
 
-  // Extract text content from response
   const textContent = message.content.find((c) => c.type === "text");
   if (!textContent || textContent.type !== "text") {
     throw new Error("No text response from AI");
   }
 
-  // Parse the JSON response (strip any markdown code blocks if present)
+  // Strip markdown code blocks if Claude wraps the JSON
   const jsonText = textContent.text
-    .replace(/```json\n?/g, "")
-    .replace(/```\n?/g, "")
+    .replace(/```json\s*/g, "")
+    .replace(/```\s*/g, "")
     .trim();
 
   const parsed = JSON.parse(jsonText);
   return validateAndNormalizeResult(parsed);
 }
 
-/** Validate and normalize the AI response to ensure all required fields exist */
 function validateAndNormalizeResult(raw: unknown): FoodAnalysisResult {
   if (!raw || typeof raw !== "object") {
     throw new Error("Invalid response format from AI");
@@ -123,15 +135,19 @@ function validateAndNormalizeResult(raw: unknown): FoodAnalysisResult {
         carbs,
         fats,
         confidence: Math.min(1, Math.max(0, Number(food.confidence) || 0.7)),
-        calories_per_100g: Number(food.calories_per_100g) || (calories / grams) * 100,
-        protein_per_100g: Number(food.protein_per_100g) || (protein / grams) * 100,
-        carbs_per_100g: Number(food.carbs_per_100g) || (carbs / grams) * 100,
-        fats_per_100g: Number(food.fats_per_100g) || (fats / grams) * 100,
+        calories_per_100g:
+          Number(food.calories_per_100g) || (grams > 0 ? (calories / grams) * 100 : 0),
+        protein_per_100g:
+          Number(food.protein_per_100g) || (grams > 0 ? (protein / grams) * 100 : 0),
+        carbs_per_100g:
+          Number(food.carbs_per_100g) || (grams > 0 ? (carbs / grams) * 100 : 0),
+        fats_per_100g:
+          Number(food.fats_per_100g) || (grams > 0 ? (fats / grams) * 100 : 0),
       };
     }
   );
 
-  // Recalculate totals from items to ensure consistency
+  // Recalculate totals from items for accuracy
   const totalCalories = detected_foods.reduce((sum, f) => sum + f.estimated_calories, 0);
   const totalProtein = detected_foods.reduce((sum, f) => sum + f.protein, 0);
   const totalCarbs = detected_foods.reduce((sum, f) => sum + f.carbs, 0);
@@ -150,7 +166,7 @@ function validateAndNormalizeResult(raw: unknown): FoodAnalysisResult {
   };
 }
 
-/** Mock analysis for development/testing when no API key is set */
+/** Mock analysis for demo mode (no API key) */
 export function getMockAnalysis(): FoodAnalysisResult {
   return {
     detected_foods: [
@@ -181,7 +197,7 @@ export function getMockAnalysis(): FoodAnalysisResult {
         fats_per_100g: 0.4,
       },
       {
-        name: "Brown Rice",
+        name: "Brown Rice (cooked)",
         estimated_grams: 200,
         estimated_calories: 356,
         protein: 7.4,
@@ -193,14 +209,27 @@ export function getMockAnalysis(): FoodAnalysisResult {
         carbs_per_100g: 37,
         fats_per_100g: 1.6,
       },
+      {
+        name: "Olive Oil (drizzle)",
+        estimated_grams: 10,
+        estimated_calories: 88,
+        protein: 0,
+        carbs: 0,
+        fats: 10,
+        confidence: 0.72,
+        calories_per_100g: 884,
+        protein_per_100g: 0,
+        carbs_per_100g: 0,
+        fats_per_100g: 100,
+      },
     ],
-    total_calories: 704,
+    total_calories: 792,
     total_protein: 67.4,
     total_carbs: 83.9,
-    total_fats: 10.3,
-    total_grams: 530,
-    meal_description: "Healthy balanced meal with grilled chicken, steamed broccoli, and brown rice",
+    total_fats: 20.3,
+    total_grams: 540,
+    meal_description: "Balanced fitness meal — grilled chicken with steamed broccoli, brown rice, and olive oil",
     analysis_notes:
-      "This is mock data for testing. Connect your Anthropic API key for real food analysis.",
+      "Demo mode: This is sample data. Add your Anthropic API key to .env.local for real AI food analysis. The AI will identify all food items in your photo with detailed calorie and macro estimates.",
   };
 }
